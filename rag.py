@@ -1,7 +1,6 @@
 from dotenv import load_dotenv
 from google import genai
-from chunking import create_chunks
-from search import embed_texts, search
+from db_search import search_db
 
 load_dotenv()
 client = genai.Client()
@@ -26,8 +25,8 @@ Answer:"""
     return prompt
 
 
-def answer_question(question, chunks, chunk_vectors):
-    top_results = search(question, chunks, chunk_vectors)
+def answer_question(question):
+    top_results = search_db(question)
     prompt = build_prompt(question, top_results)
     response = client.models.generate_content(
         model=LLM_MODEL,
@@ -37,12 +36,6 @@ def answer_question(question, chunks, chunk_vectors):
 
 
 if __name__ == "__main__":
-    chunks = create_chunks()
-    texts = []
-    for chunk in chunks:
-        texts.append(chunk["text"])
-    chunk_vectors = embed_texts(texts)
-
-    question = "How many days of parental leave do I get?"
+    question = "How many days can I work from home?"
     print("Question:", question)
-    print("Answer:", answer_question(question, chunks, chunk_vectors))
+    print("Answer:", answer_question(question))
