@@ -3,8 +3,7 @@ import numpy as np
 import psycopg
 from pgvector.psycopg import register_vector
 from dotenv import load_dotenv
-from search import embed_texts
-
+from app.search import embed_texts
 load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL")
 

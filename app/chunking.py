@@ -1,5 +1,4 @@
-from load_documents import load_documents
-
+from app.load_documents import load_documents
 def split_into_chunks(document):
     chunks=[]
     lines = document["text"].split("\n")

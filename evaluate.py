@@ -1,11 +1,11 @@
 import json
 import time
-from rag import answer_question
-from db_search import search_db
+from app.rag import answer_question
+from app.db_search import search_db
 
 
 def run_evaluation():
-    with open("eval_questions.json", encoding="utf-8") as f:
+    with open("eval/eval_questions.json", encoding="utf-8") as f:
         tests = json.load(f)
 
     answer_correct = 0

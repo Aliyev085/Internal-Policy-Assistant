@@ -1,7 +1,6 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
-from rag import answer_question
-
+from app.rag import answer_question
 app = FastAPI(title="Internal Policy Assistant")
 
 

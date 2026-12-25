@@ -1,6 +1,6 @@
 from pathlib import Path
 
-DATA_FOLDER = Path("data")
+DATA_FOLDER = Path(__file__).parent.parent / "data"
 
 def load_documents():
     documents=[]

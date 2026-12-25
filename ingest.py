@@ -3,8 +3,8 @@ import numpy as np
 import psycopg
 from pgvector.psycopg import register_vector
 from dotenv import load_dotenv
-from chunking import create_chunks
-from search import embed_texts
+from app.chunking import create_chunks
+from app.search import embed_texts
 
 load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL")

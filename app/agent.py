@@ -2,8 +2,7 @@ from datetime import date
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
-from db_search import search_db
-
+from app.db_search import search_db
 load_dotenv()
 client = genai.Client()
 

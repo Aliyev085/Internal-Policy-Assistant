@@ -8,15 +8,13 @@ client = genai.Client()
 
 EMBEDDING_MODEL = "gemini-embedding-001"
 
-def embed_texts(text):
+def embed_texts(texts):
     result=client.models.embed_content(
         model = EMBEDDING_MODEL,
-        contents = text
+        contents = texts
     )
     vectors=[]
-    
 
-    vectors = []
     for embedding in result.embeddings:
         vectors.append(embedding.values)
     return vectors
@@ -36,7 +34,7 @@ def cosine_similarity(a,b):
 
 
 def search(question,chunks,chunk_vectors,top_k=3):
-    question_vector = embed_texts(question)[0]
+    question_vector = embed_texts([question])[0]
     results=[]
     for i in range(len(chunks)):
         score = cosine_similarity(chunk_vectors[i],question_vector)
