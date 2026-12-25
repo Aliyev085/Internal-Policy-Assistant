@@ -2,7 +2,7 @@
 
 An AI assistant that answers employee questions about company policies (vacation, remote work, IT security) **using only company documents**, and cites the source file for every answer.
 
-Built with **Python, Gemini API, PostgreSQL + pgvector, and FastAPI**. Includes a classic **RAG pipeline** and an **agent version** where Gemini decides which tools to call.
+Built with **Python, Gemini API, PostgreSQL + pgvector, FastAPI and Langfuse**. Includes a classic **RAG pipeline** and an **agent version** where Gemini decides which tools to call.
 
 ## Example
 
@@ -61,6 +61,14 @@ For example, *"How many days do I have left to use my carried-over vacation days
 
 **What I observed in testing:** the agent picked sensible tools and rewrote queries well, but it sometimes called the search tool for a simple greeting, and once listed topics that weren't in the documents. That's why agents need clear prompts, guardrails and evaluation.
 
+## Observability (Langfuse)
+
+Every agent run is traced with Langfuse: the tool calls, their inputs and outputs, tokens and latency.
+
+![Langfuse trace of the agent](docs/langfuse-trace.png)
+
+In this trace, the full answer took about 8 s, but the vector search took only 0.37 s, so almost all the latency comes from the LLM, not from retrieval.
+
 ## Evaluation
 
 `evaluate.py` runs 15 test questions (`eval/eval_questions.json`): 12 answerable and 3 not covered by the documents.
@@ -82,6 +90,7 @@ Measuring retrieval and answers separately shows whether a failure comes from **
 ```
 app/            the logic: loading, chunking, embeddings, search, RAG, agent
 data/           policy documents
+docs/           screenshots for the README
 eval/           evaluation questions
 experiments/    early learning scripts (kept for reference)
 ingest.py       embed the documents and store them in pgvector
@@ -91,7 +100,7 @@ evaluate.py     run the evaluation
 
 ## Run it locally
 
-**Requirements:** Python 3.13, PostgreSQL with pgvector (e.g. Postgres.app on macOS), a Gemini API key.
+**Requirements:** Python 3.13, PostgreSQL with pgvector (e.g. Postgres.app on macOS), a Gemini API key, and optionally a Langfuse account for tracing.
 
 ```bash
 git clone https://github.com/Aliyev085/Internal-Policy-Assistant.git
@@ -106,6 +115,9 @@ Create a `.env` file:
 ```
 GEMINI_API_KEY=your-key-here
 DATABASE_URL=postgresql://localhost:5432/policy_assistant
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_PUBLIC_KEY=...
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
 ```
 
 Create the database and enable pgvector:
@@ -130,7 +142,7 @@ Run the evaluation:
 python evaluate.py
 ```
 
-Try the agent version:
+Try the agent version (traces appear in Langfuse):
 
 ```bash
 python -m app.agent
@@ -143,7 +155,6 @@ python -m app.agent
 - **Reranking** the retrieved chunks for better precision
 - **Vector index** (HNSW) for large document sets
 - **Guardrails** so the agent only answers policy questions
-- **Observability** (e.g. Langfuse) to trace prompts, tool calls, tokens and cost
 - **Larger, harder evaluation set** with an LLM-as-judge (e.g. DeepEval)
 - **Access control**, so employees only see documents they're allowed to
 

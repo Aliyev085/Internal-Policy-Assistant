@@ -1,14 +1,19 @@
 from datetime import date
+
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from langfuse import observe, get_client
+
 from app.db_search import search_db
+
 load_dotenv()
 client = genai.Client()
 
 LLM_MODEL = "gemini-3.5-flash"
 
 
+@observe()
 def search_policies(query: str) -> str:
     """Search the company policy documents (vacation, remote work, IT security).
     The query should be a clear, complete question in English, rewritten from the
@@ -22,6 +27,7 @@ def search_policies(query: str) -> str:
     return text
 
 
+@observe()
 def get_today_date() -> str:
     """Returns today's date in YYYY-MM-DD format."""
     print("  [tool] get_today_date")
@@ -35,7 +41,8 @@ If the policies don't cover the question, say: "I don't know based on the compan
 """
 
 
-def run_agent(question):
+@observe(as_type="generation")
+def call_gemini(question):
     response = client.models.generate_content(
         model=LLM_MODEL,
         contents=question,
@@ -44,7 +51,20 @@ def run_agent(question):
             tools=[search_policies, get_today_date],
         ),
     )
+    usage = response.usage_metadata
+    get_client().update_current_generation(
+        model=LLM_MODEL,
+        usage_details={
+            "input_tokens": usage.prompt_token_count or 0,
+            "output_tokens": (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+        },
+    )
     return response.text
+
+
+@observe()
+def run_agent(question):
+    return call_gemini(question)
 
 
 if __name__ == "__main__":
@@ -57,3 +77,4 @@ if __name__ == "__main__":
         print("Question:", q)
         print("Answer:", run_agent(q))
         print()
+    get_client().flush()
