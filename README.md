@@ -1,8 +1,8 @@
 # Internal Policy Assistant (RAG Chatbot)
 
-An AI assistant that answers employee questions about company policies (HR, remote work, IT security) **using only company documents**, and cites the source file for every answer.
+An AI assistant that answers employee questions about company policies (vacation, remote work, IT security) **using only company documents**, and cites the source file for every answer.
 
-Built with **Python, Gemini API, PostgreSQL + pgvector, and FastAPI**.
+Built with **Python, Gemini API, PostgreSQL + pgvector, and FastAPI**. Includes a classic **RAG pipeline** and an **agent version** where Gemini decides which tools to call.
 
 ## Example
 
@@ -14,18 +14,32 @@ Built with **Python, Gemini API, PostgreSQL + pgvector, and FastAPI**.
 
 ## How it works
 
+```mermaid
+flowchart TD
+    subgraph INGEST["1. Ingest (run once)"]
+        A["data/*.md<br/>policy documents"] --> B["load_documents.py<br/>read the files"]
+        B --> C["chunking.py<br/>one chunk per rule"]
+        C --> D["gemini-embedding-001<br/>text → 3072 numbers"]
+        D --> E[("PostgreSQL + pgvector")]
+    end
+
+    subgraph ASK["2. Ask (every question)"]
+        Q["User question"] --> API["FastAPI<br/>POST /ask"]
+        API --> R["rag.py"]
+        R --> QE["gemini-embedding-001<br/>embed the question"]
+        QE --> S["db_search.py<br/>top 3 by cosine distance"]
+        S --> P["Prompt:<br/>rules + 3 chunks + question"]
+        P --> G["gemini-3.5-flash<br/>writes the answer"]
+        G --> OUT["Answer + source"]
+    end
+
+    E -. "SQL search" .-> S
 ```
-Documents (data/*.md)
-   ↓  load_documents.py   – read the policy files
-   ↓  chunking.py         – split into one chunk per rule
-   ↓  ingest.py           – embed chunks (gemini-embedding-001) and store in PostgreSQL + pgvector
-                                    ⋮
-Question
-   ↓  db_search.py        – embed the question, find the top 3 chunks by cosine distance (SQL)
-   ↓  rag.py              – build a prompt with the chunks, ask Gemini Flash for an answer with sources
-   ↓  api.py              – FastAPI endpoint: POST /ask
-Answer + source
-```
+
+**Two Gemini models, two jobs:**
+
+- **gemini-embedding-001** turns text into vectors (3072 numbers) for semantic search
+- **gemini-3.5-flash** reads the retrieved rules and writes the final answer
 
 **Design choices**
 
@@ -34,9 +48,22 @@ Answer + source
 - **Embed once:** documents are embedded once at ingest time; each question only embeds the question.
 - **Retries:** temporary model errors (503) are retried; quota errors (429) are not, because retrying doesn't help.
 
+## Agent version
+
+`app/agent.py` uses **function calling**: instead of always searching, Gemini **decides** which tools to use.
+
+| Tool | What it does |
+|---|---|
+| `search_policies` | searches pgvector for the most relevant rules |
+| `get_today_date` | returns today's date (the model has no clock) |
+
+For example, *"How many days do I have left to use my carried-over vacation days?"* makes the agent search the policy **and** get today's date, then calculate the days left. The tool description also asks the model to **rewrite messy questions** into clear search queries (query rewriting).
+
+**What I observed in testing:** the agent picked sensible tools and rewrote queries well, but it sometimes called the search tool for a simple greeting, and once listed topics that weren't in the documents. That's why agents need clear prompts, guardrails and evaluation.
+
 ## Evaluation
 
-`evaluate.py` runs 15 test questions (`eval_questions.json`): 12 answerable and 3 not covered by the documents.
+`evaluate.py` runs 15 test questions (`eval/eval_questions.json`): 12 answerable and 3 not covered by the documents.
 
 | Metric | Result |
 |---|---|
@@ -45,7 +72,22 @@ Answer + source
 
 Measuring retrieval and answers separately shows whether a failure comes from **search** or from **generation**.
 
-**Honest limitation:** the documents are small and simple (one rule per line). Real company documents (long PDFs, tables, overlapping rules) would need a harder test set.
+**Honest limitations:**
+
+- The documents are small and simple (one rule per line). Real company documents (long PDFs, tables, overlapping rules) would need a harder test set.
+- The check is a simple keyword match, so a correct answer that is phrased differently could fail. An LLM-as-judge evaluation would handle that better.
+
+## Project structure
+
+```
+app/            the logic: loading, chunking, embeddings, search, RAG, agent
+data/           policy documents
+eval/           evaluation questions
+experiments/    early learning scripts (kept for reference)
+ingest.py       embed the documents and store them in pgvector
+api.py          FastAPI app (POST /ask, GET /health)
+evaluate.py     run the evaluation
+```
 
 ## Run it locally
 
@@ -88,13 +130,21 @@ Run the evaluation:
 python evaluate.py
 ```
 
+Try the agent version:
+
+```bash
+python -m app.agent
+```
+
 ## What I would improve next
 
 - **Chunking** by size with overlap, for long real-world documents
 - **Hybrid search** (keywords + embeddings) for exact terms like codes or names
 - **Reranking** the retrieved chunks for better precision
 - **Vector index** (HNSW) for large document sets
-- **Larger, harder evaluation set**, including questions that need several documents
+- **Guardrails** so the agent only answers policy questions
+- **Observability** (e.g. Langfuse) to trace prompts, tool calls, tokens and cost
+- **Larger, harder evaluation set** with an LLM-as-judge (e.g. DeepEval)
 - **Access control**, so employees only see documents they're allowed to
 
 ## Tools
