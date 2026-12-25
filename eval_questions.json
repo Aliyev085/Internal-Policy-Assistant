@@ -1,0 +1,17 @@
+[
+  {"question": "How many vacation days do full-time employees get?", "expected": "25", "source": "vacation_policy.md"},
+  {"question": "Until when must carried-over vacation days be used?", "expected": "March 31", "source": "vacation_policy.md"},
+  {"question": "How many sick days do I get without a doctor's note?", "expected": "3", "source": "vacation_policy.md"},
+  {"question": "How early must I request vacation?", "expected": "2 weeks", "source": "vacation_policy.md"},
+  {"question": "How many days per week can I work from home?", "expected": "3", "source": "remote_work_policy.md"},
+  {"question": "Which day do I have to be in the office?", "expected": "Tuesday", "source": "remote_work_policy.md"},
+  {"question": "How much is the home office allowance?", "expected": "500", "source": "remote_work_policy.md"},
+  {"question": "How long can I work from another country?", "expected": "20 days", "source": "remote_work_policy.md"},
+  {"question": "What is the minimum password length?", "expected": "12", "source": "it_security_policy.md"},
+  {"question": "How often do I need to change my password?", "expected": "90 days", "source": "it_security_policy.md"},
+  {"question": "My laptop was stolen. How fast must I report it?", "expected": "24 hours", "source": "it_security_policy.md"},
+  {"question": "What is the IT helpdesk email?", "expected": "helpdesk@company.com", "source": "it_security_policy.md"},
+  {"question": "How many days of parental leave do I get?", "expected": "I don't know", "source": null},
+  {"question": "What is the company's dress code?", "expected": "I don't know", "source": null},
+  {"question": "Does the company offer free lunch?", "expected": "I don't know", "source": null}
+]
