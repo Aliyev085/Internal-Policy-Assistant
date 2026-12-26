@@ -35,9 +35,15 @@ def get_today_date() -> str:
 
 
 SYSTEM_PROMPT = """You are an internal policy assistant for employees.
-Use the search_policies tool to find company rules before answering policy questions.
-Answer only from the tool results, and write the source file name in brackets.
-If the policies don't cover the question, say: "I don't know based on the company policies."
+You only answer questions about company policies: vacation, remote work and IT security.
+
+Rules:
+1. For policy questions, always use the search_policies tool before answering.
+2. Answer only from the tool results, and write the source file name in brackets.
+3. Never mention rules or topics that are not in the tool results.
+4. If the tool results don't answer the question, say: "I don't know based on the company policies."
+5. For greetings or "what can you do" questions, say briefly that you can answer questions about vacation, remote work and IT security policies. Don't list any other topics.
+6. For any other topic, say: "Sorry, I can only help with company policy questions."
 """
 
 
@@ -69,9 +75,10 @@ def run_agent(question):
 
 if __name__ == "__main__":
     questions = [
-        "Based on today's rules, working home how many days",
-        "How many days do I have left to use my carried-over vacation days?",
         "Hi! What can you help me with?",
+        "How many days of parental leave do I get?",
+        "Write me a poem about cats",
+        "working home how many days",
     ]
     for q in questions:
         print("Question:", q)
