@@ -59,7 +59,7 @@ flowchart TD
 
 For example, *"How many days do I have left to use my carried-over vacation days?"* makes the agent search the policy **and** get today's date, then calculate the days left. The tool description also asks the model to **rewrite messy questions** into clear search queries (query rewriting).
 
-**What I observed in testing:** the agent picked sensible tools and rewrote queries well, but it sometimes called the search tool for a simple greeting, and once listed topics that weren't in the documents. That's why agents need clear prompts, guardrails and evaluation.
+**What I observed in testing, and how I fixed it:** the agent picked sensible tools and rewrote messy queries well, but when greeted it once listed topics that weren't in the documents (like parental leave). I added numbered **guardrail rules** to the system prompt: always search for policy questions, never mention topics outside the tool results, and politely refuse off-topic requests. After the fix, greetings only mention the real topics, parental leave gets "I don't know", and a request for a poem is refused.
 
 ## Observability (Langfuse)
 
@@ -154,7 +154,6 @@ python -m app.agent
 - **Hybrid search** (keywords + embeddings) for exact terms like codes or names
 - **Reranking** the retrieved chunks for better precision
 - **Vector index** (HNSW) for large document sets
-- **Guardrails** so the agent only answers policy questions
 - **Larger, harder evaluation set** with an LLM-as-judge (e.g. DeepEval)
 - **Access control**, so employees only see documents they're allowed to
 
