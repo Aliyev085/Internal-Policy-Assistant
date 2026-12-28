@@ -4,7 +4,8 @@
 
 An AI assistant that answers employee questions about company policies (vacation, remote work, IT security) **using only company documents**, and cites the source file for every answer.
 
-Built with **Python, Gemini API, PostgreSQL + pgvector, FastAPI, LangGraph and Langfuse**, evaluated with **DeepEval**, and tested with **pytest** and **GitHub Actions**. Includes a classic **RAG pipeline**, a **function-calling agent**, and a **multi-agent LangGraph version** with a fact-checker.
+Built with **Python, Gemini API, PostgreSQL + pgvector, FastAPI, LangGraph, MCP and Langfuse**, evaluated with **DeepEval**, and tested with **pytest** and **GitHub Actions**. Includes a classic **RAG pipeline**, a **function-calling agent**, a **multi-agent LangGraph version** with a fact-checker, and an **MCP server** that exposes the policy search to other AI apps.
+
 
 ## Example
 
@@ -84,6 +85,20 @@ flowchart TD
 
 **Trade-off:** the checker is an extra LLM call, so it adds cost and latency. The checker is also an LLM and can make mistakes, so evaluation is still needed.
 
+## MCP server
+
+`mcp_server.py` exposes `search_policies` as an **MCP (Model Context Protocol)** tool, so any MCP-compatible AI app (for example Claude Desktop or an IDE) can search the company policies, not only this project's own agents.
+
+`mcp_client_test.py` starts the server over stdio, discovers its tools and calls `search_policies`:
+
+```
+Tool found: search_policies
+[remote_work_policy.md] Employees can work remotely up to 3 days per week.
+...
+```
+
+Note: with the stdio transport, stdout carries the protocol messages, so the server must not `print`; logs go to stderr.
+
 ## Observability (Langfuse)
 
 Every agent run is traced with Langfuse: the tool calls, their inputs and outputs, tokens and latency.
@@ -143,11 +158,14 @@ ingest.py         embed the documents and store them in pgvector
 api.py            FastAPI app (POST /ask, GET /health)
 evaluate.py       keyword evaluation
 deepeval_eval.py  LLM-as-judge evaluation (DeepEval)
+mcp_server.py     MCP server exposing search_policies
+mcp_client_test.py  test client for the MCP server
 ```
 
 ## Run it locally
 
 **Requirements:** Python 3.13, PostgreSQL with pgvector (e.g. Postgres.app on macOS), a Gemini API key, and optionally a Langfuse account for tracing.
+
 
 ```bash
 git clone https://github.com/Aliyev085/Internal-Policy-Assistant.git
@@ -211,6 +229,12 @@ Try the multi-agent LangGraph version:
 
 ```bash
 python -m app.langgraph_agent
+```
+
+Try the MCP server with the test client:
+
+```bash
+python mcp_client_test.py
 ```
 
 ## What I would improve next
