@@ -1,8 +1,10 @@
 # Internal Policy Assistant (RAG Chatbot)
 
+![tests](https://github.com/Aliyev085/Internal-Policy-Assistant/actions/workflows/tests.yml/badge.svg)
+
 An AI assistant that answers employee questions about company policies (vacation, remote work, IT security) **using only company documents**, and cites the source file for every answer.
 
-Built with **Python, Gemini API, PostgreSQL + pgvector, FastAPI and Langfuse**. Includes a classic **RAG pipeline** and an **agent version** where Gemini decides which tools to call.
+Built with **Python, Gemini API, PostgreSQL + pgvector, FastAPI, LangGraph and Langfuse**, tested with **pytest** and **GitHub Actions**. Includes a classic **RAG pipeline**, a **function-calling agent**, and a **multi-agent LangGraph version** with a fact-checker.
 
 ## Example
 
@@ -61,6 +63,27 @@ For example, *"How many days do I have left to use my carried-over vacation days
 
 **What I observed in testing, and how I fixed it:** the agent picked sensible tools and rewrote messy queries well, but when greeted it once listed topics that weren't in the documents (like parental leave). I added numbered **guardrail rules** to the system prompt: always search for policy questions, never mention topics outside the tool results, and politely refuse off-topic requests. After the fix, greetings only mention the real topics, parental leave gets "I don't know", and a request for a poem is refused.
 
+## Multi-agent version (LangGraph)
+
+`app/langgraph_agent.py` builds the agent loop explicitly with **LangGraph**, and adds a second agent that fact-checks the answer.
+
+```mermaid
+flowchart TD
+    S([START]) --> L["llm_node<br/>writer agent (Gemini)"]
+    L -- "tool requested" --> T["tool_node<br/>search_policies / get_today_date"]
+    T --> L
+    L -- "final draft" --> C["checker_node<br/>fact-checker agent (Gemini)"]
+    C --> E([END])
+```
+
+- **State:** the conversation (question, tool requests, tool results, answers) is kept in a `MessagesState` and passed between nodes.
+- **Writer agent:** decides which tools to call and writes a draft answer.
+- **Checker agent:** gets only the tool results and the draft, and removes any sentence that the tool results don't support.
+
+**What it caught:** the writer once added *"check the HR portal to see your balance"*, which isn't in the documents. The checker removed that sentence but kept the correct facts and the date calculation (93 days until March 31).
+
+**Trade-off:** the checker is an extra LLM call, so it adds cost and latency. The checker is also an LLM and can make mistakes, so evaluation is still needed.
+
 ## Observability (Langfuse)
 
 Every agent run is traced with Langfuse: the tool calls, their inputs and outputs, tokens and latency.
@@ -85,14 +108,19 @@ Measuring retrieval and answers separately shows whether a failure comes from **
 - The documents are small and simple (one rule per line). Real company documents (long PDFs, tables, overlapping rules) would need a harder test set.
 - The check is a simple keyword match, so a correct answer that is phrased differently could fail. An LLM-as-judge evaluation would handle that better.
 
+## Testing
+
+`pytest` runs 8 tests for document loading, chunking, prompt building and the API (`/health`, `/ask`, and input validation). The LLM call is **mocked** with `monkeypatch`, so the tests are fast, free and deterministic. **GitHub Actions** runs them automatically on every push.
+
 ## Project structure
 
 ```
-app/            the logic: loading, chunking, embeddings, search, RAG, agent
+app/            the logic: loading, chunking, embeddings, search, RAG, agents
 data/           policy documents
 docs/           screenshots for the README
 eval/           evaluation questions
 experiments/    early learning scripts (kept for reference)
+tests/          pytest tests (run automatically by GitHub Actions)
 ingest.py       embed the documents and store them in pgvector
 api.py          FastAPI app (POST /ask, GET /health)
 evaluate.py     run the evaluation
@@ -136,6 +164,12 @@ uvicorn api:app --reload
 
 Open http://127.0.0.1:8000/docs and try `POST /ask`.
 
+Run the tests:
+
+```bash
+pytest
+```
+
 Run the evaluation:
 
 ```bash
@@ -148,6 +182,12 @@ Try the agent version (traces appear in Langfuse):
 python -m app.agent
 ```
 
+Try the multi-agent LangGraph version:
+
+```bash
+python -m app.langgraph_agent
+```
+
 ## What I would improve next
 
 - **Chunking** by size with overlap, for long real-world documents
@@ -155,6 +195,7 @@ python -m app.agent
 - **Reranking** the retrieved chunks for better precision
 - **Vector index** (HNSW) for large document sets
 - **Larger, harder evaluation set** with an LLM-as-judge (e.g. DeepEval)
+- **Code-based checks** (e.g. reject answers without a source) alongside the LLM checker
 - **Access control**, so employees only see documents they're allowed to
 
 ## Tools
