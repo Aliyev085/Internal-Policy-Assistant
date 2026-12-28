@@ -1,256 +1,140 @@
-# Internal Policy Assistant (RAG Chatbot)
+# 🏢 Internal Policy Assistant (RAG Chatbot)
 
 ![tests](https://github.com/Aliyev085/Internal-Policy-Assistant/actions/workflows/tests.yml/badge.svg)
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![Gemini](https://img.shields.io/badge/Gemini-API-8E75B2?logo=googlegemini&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)
+![MCP](https://img.shields.io/badge/MCP-server-D97757)
 
-An AI assistant that answers employee questions about company policies (vacation, remote work, IT security) **using only company documents**, and cites the source file for every answer.
+An AI assistant that answers employee questions about company policies (vacation, remote work, IT security) **only from company documents**. It cites the source for every answer and says **"I don't know"** when the documents don't cover the question.
 
-Built with **Python, Gemini API, PostgreSQL + pgvector, FastAPI, LangGraph, MCP and Langfuse**, evaluated with **DeepEval**, and tested with **pytest** and **GitHub Actions**. Includes a classic **RAG pipeline**, a **function-calling agent**, a **multi-agent LangGraph version** with a fact-checker, and an **MCP server** that exposes the policy search to other AI apps.
+| Question | Answer |
+|---|---|
+| How many days can I work from home? | Up to 3 days per week. `[remote_work_policy.md]` |
+| How many days of parental leave do I get? | I don't know based on the company policies. |
 
-
-## Example
-
-**Question:** "How many days can I work from home?"
-**Answer:** "Employees can work remotely up to 3 days per week. [remote_work_policy.md]"
-
-**Question:** "How many days of parental leave do I get?"
-**Answer:** "I don't know based on the company policies."
-
-## How it works
+## 🗺️ Architecture
 
 ```mermaid
-flowchart TD
-    subgraph INGEST["1. Ingest (run once)"]
-        A["data/*.md<br/>policy documents"] --> B["load_documents.py<br/>read the files"]
-        B --> C["chunking.py<br/>one chunk per rule"]
-        C --> D["gemini-embedding-001<br/>text → 3072 numbers"]
-        D --> E[("PostgreSQL + pgvector")]
-    end
+flowchart LR
+    U(["👤 User"]):::user --> API["⚡ FastAPI<br/>POST /ask"]:::api
+    MCPC(["🤖 Other AI apps"]):::user --> MCP["🔌 MCP server"]:::api
+    API --> AG["🧠 Agents<br/>RAG · function calling · LangGraph"]:::llm
+    MCP --> DB
+    AG <--> DB[("🗄️ PostgreSQL<br/>+ pgvector")]:::db
+    AG <--> GEM["✨ Gemini<br/>embeddings + answers"]:::llm
+    AG -. traces .-> LF["📊 Langfuse"]:::ops
 
-    subgraph ASK["2. Ask (every question)"]
-        Q["User question"] --> API["FastAPI<br/>POST /ask"]
-        API --> R["rag.py"]
-        R --> QE["gemini-embedding-001<br/>embed the question"]
-        QE --> S["db_search.py<br/>top 3 by cosine distance"]
-        S --> P["Prompt:<br/>rules + 3 chunks + question"]
-        P --> G["gemini-3.5-flash<br/>writes the answer"]
-        G --> OUT["Answer + source"]
-    end
-
-    E -. "SQL search" .-> S
+    classDef user fill:#FDE68A,stroke:#B45309,color:#000
+    classDef api fill:#A7F3D0,stroke:#047857,color:#000
+    classDef llm fill:#DDD6FE,stroke:#6D28D9,color:#000
+    classDef db fill:#BFDBFE,stroke:#1D4ED8,color:#000
+    classDef ops fill:#FBCFE8,stroke:#BE185D,color:#000
 ```
 
-**Two Gemini models, two jobs:**
-
-- **gemini-embedding-001** turns text into vectors (3072 numbers) for semantic search
-- **gemini-3.5-flash** reads the retrieved rules and writes the final answer
-
-**Design choices**
-
-- **Grounded answers:** the prompt tells the model to answer **only** from the retrieved context and to say "I don't know" otherwise, to reduce hallucinations.
-- **Sources:** every chunk keeps its file name, so answers can cite where they came from.
-- **Embed once:** documents are embedded once at ingest time; each question only embeds the question.
-- **Retries:** temporary model errors (503) are retried; quota errors (429) are not, because retrying doesn't help.
-
-## Agent version
-
-`app/agent.py` uses **function calling**: instead of always searching, Gemini **decides** which tools to use.
-
-| Tool | What it does |
-|---|---|
-| `search_policies` | searches pgvector for the most relevant rules |
-| `get_today_date` | returns today's date (the model has no clock) |
-
-For example, *"How many days do I have left to use my carried-over vacation days?"* makes the agent search the policy **and** get today's date, then calculate the days left. The tool description also asks the model to **rewrite messy questions** into clear search queries (query rewriting).
-
-**What I observed in testing, and how I fixed it:** the agent picked sensible tools and rewrote messy queries well, but when greeted it once listed topics that weren't in the documents (like parental leave). I added numbered **guardrail rules** to the system prompt: always search for policy questions, never mention topics outside the tool results, and politely refuse off-topic requests. After the fix, greetings only mention the real topics, parental leave gets "I don't know", and a request for a poem is refused.
-
-## Multi-agent version (LangGraph)
-
-`app/langgraph_agent.py` builds the agent loop explicitly with **LangGraph**, and adds a second agent that fact-checks the answer.
+## 🔄 RAG flow
 
 ```mermaid
 flowchart TD
-    S([START]) --> L["llm_node<br/>writer agent (Gemini)"]
-    L -- "tool requested" --> T["tool_node<br/>search_policies / get_today_date"]
+    subgraph INGEST["📥 1. Ingest (run once)"]
+        direction LR
+        A["📄 Policy documents"]:::doc --> B["✂️ Chunking<br/>one chunk per rule"]:::step
+        B --> C["🔢 gemini-embedding-001<br/>text → 3072 numbers"]:::llm
+        C --> D[("🗄️ pgvector")]:::db
+    end
+
+    subgraph ASK["💬 2. Ask (every question)"]
+        direction LR
+        Q["❓ Question"]:::doc --> E["🔢 Embed the question"]:::llm
+        E --> S["🔍 Top 3 rules from pgvector<br/>cosine distance in SQL"]:::db
+        S --> P["📝 Prompt<br/>rules + sources + question"]:::step
+        P --> G["✨ gemini-3.5-flash"]:::llm
+        G --> OUT["✅ Answer + source<br/>or 'I don't know'"]:::ok
+    end
+
+    INGEST ==> ASK
+
+    classDef doc fill:#FDE68A,stroke:#B45309,color:#000
+    classDef step fill:#E5E7EB,stroke:#374151,color:#000
+    classDef llm fill:#DDD6FE,stroke:#6D28D9,color:#000
+    classDef db fill:#BFDBFE,stroke:#1D4ED8,color:#000
+    classDef ok fill:#A7F3D0,stroke:#047857,color:#000
+    style INGEST fill:#F8FAFC,stroke:#94A3B8
+    style ASK fill:#F8FAFC,stroke:#94A3B8
+```
+
+## 🤖 Multi-agent version (LangGraph)
+
+The writer agent **decides** which tools to call (`search_policies`, `get_today_date`). Then a checker agent removes any sentence the retrieved rules don't support.
+
+```mermaid
+flowchart LR
+    S([▶ START]):::edge --> L["✍️ Writer agent<br/>Gemini"]:::llm
+    L -- "needs a tool" --> T["🛠️ Tools<br/>search_policies · get_today_date"]:::tool
     T --> L
-    L -- "final draft" --> C["checker_node<br/>fact-checker agent (Gemini)"]
-    C --> E([END])
+    L -- "draft answer" --> C["🔎 Checker agent<br/>removes unsupported claims"]:::check
+    C --> E([⏹ END]):::edge
+
+    classDef edge fill:#E5E7EB,stroke:#374151,color:#000
+    classDef llm fill:#DDD6FE,stroke:#6D28D9,color:#000
+    classDef tool fill:#BFDBFE,stroke:#1D4ED8,color:#000
+    classDef check fill:#FECACA,stroke:#B91C1C,color:#000
 ```
 
-- **State:** the conversation (question, tool requests, tool results, answers) is kept in a `MessagesState` and passed between nodes.
-- **Writer agent:** decides which tools to call and writes a draft answer.
-- **Checker agent:** gets only the tool results and the draft, and removes any sentence that the tool results don't support.
+> **Caught in testing:** the writer added *"check the HR portal"*, which isn't in the documents. The checker removed it and kept the correct facts.
 
-**What it caught:** the writer once added *"check the HR portal to see your balance"*, which isn't in the documents. The checker removed that sentence but kept the correct facts and the date calculation (93 days until March 31).
+## 📊 Results
 
-**Trade-off:** the checker is an extra LLM call, so it adds cost and latency. The checker is also an LLM and can make mistakes, so evaluation is still needed.
+| Evaluation | Metric | Result |
+|---|---|---|
+| Keyword set (15 questions) | Answer accuracy | **15 / 15** |
+| | Retrieval hit rate (correct file in top 3) | **12 / 12** |
+| DeepEval (LLM-as-judge) | Faithfulness | **1.0** |
+| | Answer relevancy | **1.0** |
+| Judge sanity check | Fake hallucinated answer | **0.0** ✅ |
 
-## MCP server
+## ✨ Highlights
 
-`mcp_server.py` exposes `search_policies` as an **MCP (Model Context Protocol)** tool, so any MCP-compatible AI app (for example Claude Desktop or an IDE) can search the company policies, not only this project's own agents.
+- 🛡️ **Guardrails:** always search for policy questions, never invent topics, refuse off-topic requests
+- 🔁 **Retries:** retry on 503 (model overloaded), no retry on 429 (quota)
+- 📊 **Langfuse tracing:** the answer took ~8 s but search only 0.37 s, so the latency is in the LLM
+- 🔌 **MCP server:** any MCP app (e.g. Claude Desktop) can search the policies
+- 🧪 **pytest + GitHub Actions:** 8 tests with a mocked LLM, run on every push
 
-`mcp_client_test.py` starts the server over stdio, discovers its tools and calls `search_policies`:
-
-```
-Tool found: search_policies
-[remote_work_policy.md] Employees can work remotely up to 3 days per week.
-...
-```
-
-Note: with the stdio transport, stdout carries the protocol messages, so the server must not `print`; logs go to stderr.
-
-## Observability (Langfuse)
-
-Every agent run is traced with Langfuse: the tool calls, their inputs and outputs, tokens and latency.
-
-![Langfuse trace of the agent](docs/langfuse-trace.png)
-
-In this trace, the full answer took about 8 s, but the vector search took only 0.37 s, so almost all the latency comes from the LLM, not from retrieval.
-
-## Evaluation
-
-### Keyword evaluation
-
-`evaluate.py` runs 15 test questions (`eval/eval_questions.json`): 12 answerable and 3 not covered by the documents.
-
-| Metric | Result |
-|---|---|
-| Answer accuracy (expected fact in the answer) | **15 / 15** |
-| Retrieval hit rate (correct file in top 3) | **12 / 12** |
-
-Measuring retrieval and answers separately shows whether a failure comes from **search** or from **generation**.
-
-**Honest limitations:**
-
-- The documents are small and simple (one rule per line). Real company documents (long PDFs, tables, overlapping rules) would need a harder test set.
-- The check is a simple keyword match, so a correct answer that is phrased differently could fail, and an answer with an extra invented sentence could still pass.
-
-### LLM-as-judge (DeepEval)
-
-`deepeval_eval.py` grades answers with Gemini as a judge, using two standard RAG metrics:
-
-| Metric | Result (5 questions) |
-|---|---|
-| Faithfulness (every claim supported by the retrieved chunks) | **1.0** |
-| Answer relevancy (the answer addresses the question) | **1.0** |
-
-**Testing the judge itself:** a fake answer (*"5 days per week, and a free laptop"*) only scored 0.0 on faithfulness after two fixes:
-
-1. With the default settings, faithfulness only penalized the contradiction (5 vs 3 days), not the invented laptop, so I enabled `penalize_ambiguous_claims=True`.
-2. Strict mode then flagged correct answers, because the judge got the chunks **without** source file names. Passing the same `[source] text` format the bot sees fixed it.
-
-Using the same model as writer and judge can be lenient; a different or stronger judge model would be more reliable.
-
-## Testing
-
-`pytest` runs 8 tests for document loading, chunking, prompt building and the API (`/health`, `/ask`, and input validation). The LLM call is **mocked** with `monkeypatch`, so the tests are fast, free and deterministic. **GitHub Actions** runs them automatically on every push.
-
-## Project structure
-
-```
-app/              the logic: loading, chunking, embeddings, search, RAG, agents
-data/             policy documents
-docs/             screenshots for the README
-eval/             evaluation questions
-experiments/      early learning scripts (kept for reference)
-tests/            pytest tests (run automatically by GitHub Actions)
-ingest.py         embed the documents and store them in pgvector
-api.py            FastAPI app (POST /ask, GET /health)
-evaluate.py       keyword evaluation
-deepeval_eval.py  LLM-as-judge evaluation (DeepEval)
-mcp_server.py     MCP server exposing search_policies
-mcp_client_test.py  test client for the MCP server
-```
-
-## Run it locally
-
-**Requirements:** Python 3.13, PostgreSQL with pgvector (e.g. Postgres.app on macOS), a Gemini API key, and optionally a Langfuse account for tracing.
-
+## 🚀 Quick start
 
 ```bash
 git clone https://github.com/Aliyev085/Internal-Policy-Assistant.git
 cd Internal-Policy-Assistant
-python3 -m venv venv
-source venv/bin/activate
+python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Create a `.env` file:
-
-```
-GEMINI_API_KEY=your-key-here
-DATABASE_URL=postgresql://localhost:5432/policy_assistant
-LANGFUSE_SECRET_KEY=sk-lf-...
-LANGFUSE_PUBLIC_KEY=...
-LANGFUSE_BASE_URL=https://cloud.langfuse.com
-```
-
-Create the database and enable pgvector:
+Create a `.env` file with `GEMINI_API_KEY`, `DATABASE_URL` and (optional) the `LANGFUSE_*` keys. Then:
 
 ```bash
 createdb policy_assistant
 psql policy_assistant -c "CREATE EXTENSION vector;"
+python ingest.py               # embed the documents
+uvicorn api:app --reload       # open http://127.0.0.1:8000/docs
 ```
 
-Load the documents, then start the API:
+| Try | Command |
+|---|---|
+| Tests | `pytest` |
+| Keyword evaluation | `python evaluate.py` |
+| LLM-as-judge | `python deepeval_eval.py` |
+| Agent | `python -m app.agent` |
+| Multi-agent | `python -m app.langgraph_agent` |
+| MCP server | `python mcp_client_test.py` |
 
-```bash
-python ingest.py
-uvicorn api:app --reload
-```
+## 🔭 Next steps
 
-Open http://127.0.0.1:8000/docs and try `POST /ask`.
-
-Run the tests:
-
-```bash
-pytest
-```
-
-Run the keyword evaluation:
-
-```bash
-python evaluate.py
-```
-
-Run the LLM-as-judge evaluation:
-
-```bash
-python deepeval_eval.py
-```
-
-Try the agent version (traces appear in Langfuse):
-
-```bash
-python -m app.agent
-```
-
-Try the multi-agent LangGraph version:
-
-```bash
-python -m app.langgraph_agent
-```
-
-Try the MCP server with the test client:
-
-```bash
-python mcp_client_test.py
-```
-
-## What I would improve next
-
-- **Chunking** by size with overlap, for long real-world documents
-- **Hybrid search** (keywords + embeddings) for exact terms like codes or names
-- **Reranking** the retrieved chunks for better precision
-- **Vector index** (HNSW) for large document sets
-- **Larger, harder evaluation set**, and a different model as the judge
-- **Code-based checks** (e.g. reject answers without a source) alongside the LLM checker
-- **Access control**, so employees only see documents they're allowed to
-
-## Tools
-
-Developed with help from AI tools (Claude and GitHub Copilot). I reviewed, ran and tested all code myself, and debugged real issues along the way (package builds on an Intel Mac, API rate limits, model overload errors).
+Chunking with overlap for long documents · hybrid search · reranking · HNSW index · a bigger test set with a different judge model · access control
 
 ---
 
+Built with help from Claude and GitHub Copilot. I reviewed, ran and tested all code myself.
 Author: **Mahammad Aliyev** · [LinkedIn](https://www.linkedin.com/in/mahammadaliyev/)
