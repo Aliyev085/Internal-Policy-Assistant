@@ -75,23 +75,69 @@ def tool_node(state: MessagesState):
         results.append(ToolMessage(content=str(output), tool_call_id=call["id"]))
     return {"messages": results}
 
+checker_model = ChatGoogleGenerativeAI(
+    model=LLM_MODEL,
+    google_api_key=os.getenv("GEMINI_API_KEY"),
+)
+
+CHECKER_PROMPT = """You are a strict fact checker for a company policy assistant.
+You get the tool results (the only allowed facts) and a draft answer.
+Remove any sentence from the draft that is not supported by the tool results.
+Simple calculations from the facts (like counting days to a date) are allowed.
+Keep the source file names in brackets.
+If nothing is left, reply: "I don't know based on the company policies."
+Reply with the final answer only."""
+
+
+def checker_node(state: MessagesState):
+    tool_results = ""
+    for m in state["messages"]:
+        if isinstance(m, ToolMessage):
+            tool_results += str(m.content) + "\n"
+
+    if tool_results == "":
+        return {"messages": []}
+
+    draft = state["messages"][-1].text
+    print("  [checker] draft:", draft)
+    reply = checker_model.invoke([
+        SystemMessage(content=CHECKER_PROMPT),
+        HumanMessage(content="Tool results:\n" + tool_results + "\nDraft answer:\n" + draft),
+    ])
+    return {"messages": [reply]}
+
 
 # ---------- 4. Edge decision ----------
 
-def should_continue(state: MessagesState) -> Literal["tool_node", END]:
+# def should_continue(state: MessagesState) -> Literal["tool_node", END]:
+#     if state["messages"][-1].tool_calls:
+#         return "tool_node"
+#     return END
+
+def should_continue(state: MessagesState) -> Literal["tool_node", "checker_node"]:
     if state["messages"][-1].tool_calls:
         return "tool_node"
-    return END
+    return "checker_node"
 
 
 # ---------- 5. Build the graph ----------
 
+# builder = StateGraph(MessagesState)
+# builder.add_node("llm_node", llm_node)
+# builder.add_node("tool_node", tool_node)
+# builder.add_edge(START, "llm_node")
+# builder.add_conditional_edges("llm_node", should_continue, ["tool_node", END])
+# builder.add_edge("tool_node", "llm_node")
+# agent = builder.compile()
+
 builder = StateGraph(MessagesState)
 builder.add_node("llm_node", llm_node)
 builder.add_node("tool_node", tool_node)
+builder.add_node("checker_node", checker_node)
 builder.add_edge(START, "llm_node")
-builder.add_conditional_edges("llm_node", should_continue, ["tool_node", END])
+builder.add_conditional_edges("llm_node", should_continue, ["tool_node", "checker_node"])
 builder.add_edge("tool_node", "llm_node")
+builder.add_edge("checker_node", END)
 agent = builder.compile()
 
 
