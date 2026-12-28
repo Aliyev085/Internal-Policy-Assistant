@@ -4,7 +4,7 @@
 
 An AI assistant that answers employee questions about company policies (vacation, remote work, IT security) **using only company documents**, and cites the source file for every answer.
 
-Built with **Python, Gemini API, PostgreSQL + pgvector, FastAPI, LangGraph and Langfuse**, tested with **pytest** and **GitHub Actions**. Includes a classic **RAG pipeline**, a **function-calling agent**, and a **multi-agent LangGraph version** with a fact-checker.
+Built with **Python, Gemini API, PostgreSQL + pgvector, FastAPI, LangGraph and Langfuse**, evaluated with **DeepEval**, and tested with **pytest** and **GitHub Actions**. Includes a classic **RAG pipeline**, a **function-calling agent**, and a **multi-agent LangGraph version** with a fact-checker.
 
 ## Example
 
@@ -94,6 +94,8 @@ In this trace, the full answer took about 8 s, but the vector search took only 0
 
 ## Evaluation
 
+### Keyword evaluation
+
 `evaluate.py` runs 15 test questions (`eval/eval_questions.json`): 12 answerable and 3 not covered by the documents.
 
 | Metric | Result |
@@ -106,7 +108,23 @@ Measuring retrieval and answers separately shows whether a failure comes from **
 **Honest limitations:**
 
 - The documents are small and simple (one rule per line). Real company documents (long PDFs, tables, overlapping rules) would need a harder test set.
-- The check is a simple keyword match, so a correct answer that is phrased differently could fail. An LLM-as-judge evaluation would handle that better.
+- The check is a simple keyword match, so a correct answer that is phrased differently could fail, and an answer with an extra invented sentence could still pass.
+
+### LLM-as-judge (DeepEval)
+
+`deepeval_eval.py` grades answers with Gemini as a judge, using two standard RAG metrics:
+
+| Metric | Result (5 questions) |
+|---|---|
+| Faithfulness (every claim supported by the retrieved chunks) | **1.0** |
+| Answer relevancy (the answer addresses the question) | **1.0** |
+
+**Testing the judge itself:** a fake answer (*"5 days per week, and a free laptop"*) only scored 0.0 on faithfulness after two fixes:
+
+1. With the default settings, faithfulness only penalized the contradiction (5 vs 3 days), not the invented laptop, so I enabled `penalize_ambiguous_claims=True`.
+2. Strict mode then flagged correct answers, because the judge got the chunks **without** source file names. Passing the same `[source] text` format the bot sees fixed it.
+
+Using the same model as writer and judge can be lenient; a different or stronger judge model would be more reliable.
 
 ## Testing
 
@@ -115,15 +133,16 @@ Measuring retrieval and answers separately shows whether a failure comes from **
 ## Project structure
 
 ```
-app/            the logic: loading, chunking, embeddings, search, RAG, agents
-data/           policy documents
-docs/           screenshots for the README
-eval/           evaluation questions
-experiments/    early learning scripts (kept for reference)
-tests/          pytest tests (run automatically by GitHub Actions)
-ingest.py       embed the documents and store them in pgvector
-api.py          FastAPI app (POST /ask, GET /health)
-evaluate.py     run the evaluation
+app/              the logic: loading, chunking, embeddings, search, RAG, agents
+data/             policy documents
+docs/             screenshots for the README
+eval/             evaluation questions
+experiments/      early learning scripts (kept for reference)
+tests/            pytest tests (run automatically by GitHub Actions)
+ingest.py         embed the documents and store them in pgvector
+api.py            FastAPI app (POST /ask, GET /health)
+evaluate.py       keyword evaluation
+deepeval_eval.py  LLM-as-judge evaluation (DeepEval)
 ```
 
 ## Run it locally
@@ -170,10 +189,16 @@ Run the tests:
 pytest
 ```
 
-Run the evaluation:
+Run the keyword evaluation:
 
 ```bash
 python evaluate.py
+```
+
+Run the LLM-as-judge evaluation:
+
+```bash
+python deepeval_eval.py
 ```
 
 Try the agent version (traces appear in Langfuse):
@@ -194,7 +219,7 @@ python -m app.langgraph_agent
 - **Hybrid search** (keywords + embeddings) for exact terms like codes or names
 - **Reranking** the retrieved chunks for better precision
 - **Vector index** (HNSW) for large document sets
-- **Larger, harder evaluation set** with an LLM-as-judge (e.g. DeepEval)
+- **Larger, harder evaluation set**, and a different model as the judge
 - **Code-based checks** (e.g. reject answers without a source) alongside the LLM checker
 - **Access control**, so employees only see documents they're allowed to
 
